@@ -1,0 +1,62 @@
+name: Assessment verification
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: support
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: support_ops
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U support -d support_ops"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://support:ci_only_password@localhost:5432/support_ops
+      APP_ORIGIN: http://localhost:3000
+      SESSION_SECRET: ci-only-not-a-production-secret-123456789
+      DEMO_PASSWORD: SupportDemo2026!
+      OPENAI_API_KEY: ''
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Use npm ci after generating and committing the lockfile locally.
+      - run: npm install --no-audit --no-fund
+      - run: npm run db:setup
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test:core
+      - run: npm test
+      - run: npm run test:db
+      - run: npm run test:actions
+      - run: npm run test:agent
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Production browser tests
+        run: |
+          npm start > /tmp/support-ops.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS "$APP_ORIGIN/api/health"; then break; fi
+            sleep 1
+          done
+          curl -fsS "$APP_ORIGIN/api/health"
+          npm run test:review
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: verification-failure
+          path: |
+            /tmp/support-ops.log
+            test-results/
+          if-no-files-found: ignore

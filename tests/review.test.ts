@@ -1,0 +1,7 @@
+import {describe,it,expect} from 'vitest';
+import {canApprove,reviewable,disposition,type CaseDetail} from '../src/lib/review';
+const base:CaseDetail={request:{id:'1',customer_id:'c',customer_name:'Customer',message:'Refund order 1',status:'ESCALATED',decision_reason:'Review needed',created_at:'',updated_at:'',escalation_status:'PENDING',action:'REFUND',decision_source:null},proposal:{id:'p',action:'REFUND',order_id:'1',amount_cents:8000,proposed_paid_cents:8000,reason:'Limit',status:'PENDING',reviewer_name:null,decision_reason:null,decided_at:null},orders:[],runs:[],calls:[],events:[],warning:null};
+describe('review presentation safety',()=>{
+  it('allows pending executable proposals only',()=>{expect(canApprove(base)).toBe(true);expect(canApprove({...base,proposal:{...base.proposal!,action:'INVESTIGATE'}})).toBe(false);expect(canApprove({...base,warning:'Already refunded'})).toBe(false);expect(canApprove({...base,proposal:{...base.proposal!,status:'APPROVED'}})).toBe(false);expect(reviewable({...base,request:{...base.request,status:'EXECUTED'}})).toBe(false);});
+  it('does not mislabel human or historical executions as automatic',()=>{expect(disposition({...base.request,status:'EXECUTED',decision_source:'AGENT'})).toBe('Auto executed');expect(disposition({...base.request,status:'EXECUTED',escalation_status:'APPROVED'})).toBe('Approved & executed');expect(disposition({...base.request,status:'EXECUTED',decision_source:null})).toBe('Executed');});
+});

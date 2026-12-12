@@ -1,0 +1,6 @@
+'use client';
+import {useState,type FormEvent} from 'react';
+import {useRouter} from 'next/navigation';
+export default function LoginForm(){const router=useRouter();const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [error,setError]=useState('');const [pending,setPending]=useState(false);
+async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();if(pending)return;setPending(true);setError('');try{const res=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});const data=await res.json();if(!res.ok){setError(data.error?.message??'Sign-in failed.');return;}router.replace('/console');router.refresh();}catch{setError('Unable to connect. Try again.');}finally{setPending(false);}}
+return <form onSubmit={submit} className="form"><label>Email<input type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254}/></label><label>Password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required maxLength={128}/></label>{error&&<p role="alert" className="error">{error}</p>}<button disabled={pending} type="submit">{pending?'Signing in…':'Sign in'}</button></form>;}

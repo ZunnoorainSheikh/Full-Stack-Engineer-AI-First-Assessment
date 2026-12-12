@@ -1,0 +1,18 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: support
+      POSTGRES_PASSWORD: local_support_password
+      POSTGRES_DB: support_ops
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - support_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U support -d support_ops"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+volumes:
+  support_pg:
