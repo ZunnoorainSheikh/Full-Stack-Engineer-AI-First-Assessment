@@ -3,6 +3,7 @@ import type {Pool,PoolClient} from 'pg';
 import {proposeAction,escalateCase,type AgentAuthority} from './actions';
 import {AUTO_REFUND_LIMIT_CENTS,validOrderId,validateProposal} from './policy';
 import {runLoop,type Model,type ModelCall,type Turn,type ToolResult} from './agent-loop';
+import {agentErrorDetails} from './agent-diagnostics';
 type Run={requestId:string;runId:string;customerId:string;message:string};
 export type RequestResult={requestId:string;status:string;reason:string|null;escalationId:string|null;replayed?:boolean};
 export class AgentError extends Error {constructor(public code:string,message:string){super(message);}}
@@ -78,7 +79,21 @@ async function finalize(pool:Pool,run:Run,code:string):Promise<RequestResult>{re
   await c.query('UPDATE agent_runs SET status=$2,final_outcome=$3,error_code=$4,finished_at=now() WHERE id=$1',[run.runId,status,JSON.stringify({decision:decision?.result??final,caseAtFinish:final,termination:code}),code==='DECISION_RECORDED'?null:code]);
   return final;
 });}
-export async function processRun(pool:Pool,run:Run,model:Model,deadline:number){let code:string;try{code=await runLoop({message:run.message,model,deadline,invoke:(call,skip)=>invoke(pool,run,call,skip),recordTurn:(turn,index)=>recordTurn(pool,run,turn,index)});}catch(e){console.error('Agent processing failed',e instanceof Error?e.name:'unknown');code=Date.now()>=deadline?'TIME_BUDGET':'PROVIDER_ERROR';}return finalize(pool,run,code);}
+export async function processRun(pool:Pool,run:Run,model:Model,deadline:number){
+  let code:string;
+  let stage:'model'|'record_turn'|'tool_dispatch'='model';
+  try{
+    code=await runLoop({message:run.message,deadline,
+      model:async(message,history)=>{stage='model';return model(message,history);},
+      invoke:(call,skip)=>{stage='tool_dispatch';return invoke(pool,run,call,skip);},
+      recordTurn:(turn,index)=>{stage='record_turn';return recordTurn(pool,run,turn,index);}
+    });
+  }catch(e){
+    console.error('Agent processing failed',JSON.stringify({stage,runId:run.runId,...agentErrorDetails(e)}));
+    code=Date.now()>=deadline?'TIME_BUDGET':'PROVIDER_ERROR';
+  }
+  return finalize(pool,run,code);
+}
 /** Recovery is deliberately non-replaying. The maximum live run budget is 55 seconds. */
 export async function recoverInterruptedRuns(pool:Pool,customerId?:string){const rows=(await pool.query<{request_id:string;id:string;customer_id:string;message:string}>("SELECT a.request_id,a.id,s.customer_id,s.message FROM agent_runs a JOIN support_requests s ON s.id=a.request_id WHERE a.status='RUNNING' AND a.started_at<now()-interval '3 minutes' AND ($1::uuid IS NULL OR s.customer_id=$1) ORDER BY a.started_at LIMIT 20",[customerId??null])).rows;for(const r of rows)await finalize(pool,{requestId:r.request_id,runId:r.id,customerId:r.customer_id,message:r.message},'INTERRUPTED');}
 export async function getRequest(pool:Pool,id:string,customerId:string){return snapshot(pool,id,customerId);}
