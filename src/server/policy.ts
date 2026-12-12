@@ -33,7 +33,7 @@ export function explicitIntent(message:string,proposal:Proposal,order:OrderFacts
     const match=/^(?:please\s+)?(?:cancel(?:\s+my)?(?:\s+order)|i\s+want\s+to\s+cancel\s+(?:my\s+)?order)\s+#?([1-9]\d*)(?:\s*,\s*it (?:hasn't|has not) shipped)?[.!]?$/i.exec(input);
     return match?.[1]===proposal.orderId;
   }
-  const match=/^(?:please\s+)?(?:refund\s+(?:my\s+)?order|i\s+want\s+a\s+refund\s+for\s+(?:my\s+)?order)\s+#?([1-9]\d*)(?:\s+(?:for\s+)?\$(\d{1,7})(?:\.(\d{1,2}))?)?[.!]?$/i.exec(input);
+  const match=/^(?:please\s+)?(?:refund\s+(?:my\s+)?order|i\s+want\s+a\s+refund\s+for(?:\s+(?:my\s+)?order)?)\s+#?([1-9]\d*)(?:\s+(?:for\s+)?\$(\d{1,7})(?:\.(\d{1,2}))?)?[.!]?$/i.exec(input);
   if(!match||match[1]!==proposal.orderId) return false;
   const expected=match[2]===undefined?order.paid_cents:Number(match[2])*100+Number((match[3]??'').padEnd(2,'0'));
   return proposal.amountCents===expected;
